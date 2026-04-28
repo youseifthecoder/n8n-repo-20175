@@ -1,7 +1,10 @@
 import type { AnyRuleModule } from '@typescript-eslint/utils/ts-eslint';
 
 import { AiNodePackageJsonRule } from './ai-node-package-json.js';
+import { CommunityPackageJsonRule } from './community-package-json.js';
 import { CredClassFieldIconMissingRule } from './cred-class-field-icon-missing.js';
+import { CredClassFieldNamingRule } from './cred-class-field-naming.js';
+import { CredClassNamingRule } from './cred-class-naming.js';
 import { CredentialDocumentationUrlRule } from './credential-documentation-url.js';
 import { CredentialPasswordFieldRule } from './credential-password-field.js';
 import { CredentialTestRequiredRule } from './credential-test-required.js';
@@ -15,7 +18,11 @@ import { NoOverridesFieldRule } from './no-overrides-field.js';
 import { NoRestrictedGlobalsRule } from './no-restricted-globals.js';
 import { NoRestrictedImportsRule } from './no-restricted-imports.js';
 import { NodeClassDescriptionIconMissingRule } from './node-class-description-icon-missing.js';
+import { NodeClassDescriptionNamingRule } from './node-class-description-naming.js';
 import { NodeConnectionTypeLiteralRule } from './node-connection-type-literal.js';
+import { NodeExecuteBlockRule } from './node-execute-block.js';
+import { NodeFileConventionsRule } from './node-file-conventions.js';
+import { NodeParamConventionsRule } from './node-param-conventions.js';
 import { NodeUsableAsToolRule } from './node-usable-as-tool.js';
 import { OptionsSortedAlphabeticallyRule } from './options-sorted-alphabetically.js';
 import { PackageNameConventionRule } from './package-name-convention.js';
@@ -29,6 +36,7 @@ import { WebhookLifecycleCompleteRule } from './webhook-lifecycle-complete.js';
 
 export const rules = {
 	'ai-node-package-json': AiNodePackageJsonRule,
+	'community-package-json': CommunityPackageJsonRule,
 	'no-restricted-globals': NoRestrictedGlobalsRule,
 	'no-restricted-imports': NoRestrictedImportsRule,
 	'credential-password-field': CredentialPasswordFieldRule,
@@ -45,8 +53,14 @@ export const rules = {
 	'resource-operation-pattern': ResourceOperationPatternRule,
 	'credential-documentation-url': CredentialDocumentationUrlRule,
 	'node-class-description-icon-missing': NodeClassDescriptionIconMissingRule,
+	'node-class-description-naming': NodeClassDescriptionNamingRule,
+	'node-file-conventions': NodeFileConventionsRule,
+	'node-param-conventions': NodeParamConventionsRule,
 	'cred-class-field-icon-missing': CredClassFieldIconMissingRule,
+	'cred-class-field-naming': CredClassFieldNamingRule,
+	'cred-class-naming': CredClassNamingRule,
 	'node-connection-type-literal': NodeConnectionTypeLiteralRule,
+	'node-execute-block': NodeExecuteBlockRule,
 	'missing-paired-item': MissingPairedItemRule,
 	'require-community-node-keyword': RequireCommunityNodeKeywordRule,
 	'require-continue-on-fail': RequireContinueOnFailRule,
