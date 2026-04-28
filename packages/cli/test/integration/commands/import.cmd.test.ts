@@ -340,3 +340,34 @@ test('`import:workflow --projectId ... --userId ...` fails explaining that only 
 		'You cannot use `--userId` and `--projectId` together. Use one or the other.',
 	);
 });
+
+test('import:workflow --activeState=fromJson should respect the JSON active field', async () => {
+	await createOwner();
+
+	await command.run([
+		'--separate',
+		'--input=./test/integration/commands/import-workflows/separate',
+		'--activeState=fromJson',
+	]);
+
+	const workflowsInDB = await getAllWorkflows();
+	const activeWorkflow = workflowsInDB.find((w) => w.name === 'active-workflow');
+	const inactiveWorkflow = workflowsInDB.find((w) => w.name === 'inactive-workflow');
+	expect(workflowsInDB).toHaveLength(2);
+	expect(activeWorkflow).toMatchObject({ active: true });
+	expect(activeWorkflow?.activeVersionId).toBe(activeWorkflow?.versionId);
+	expect(inactiveWorkflow).toMatchObject({ active: false, activeVersionId: null });
+});
+
+test('import:workflow --activeState with an invalid value fails', async () => {
+	await createOwner();
+
+	await expect(
+		command.run([
+			'--input=./test/integration/commands/import-workflows/combined/single.json',
+			'--activeState=bogus',
+		]),
+	).rejects.toThrowError(
+		/Valid values for flag \\?"--activeState\\?" are only \\?"false\\?" or \\?"fromJson\\?"\./,
+	);
+});
