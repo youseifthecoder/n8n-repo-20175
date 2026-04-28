@@ -228,9 +228,18 @@ ${SECRET_ASK_GUARDRAIL}
 **Post-build flow** (for direct builds via \`build-workflow-with-agent\`):
 1. Builder finishes → check if the workflow has mocked credentials, missing parameters, unresolved placeholders, or unconfigured triggers.
 2. If yes → call \`workflows(action="setup")\` with the workflowId so the user can configure them through the setup UI.
-3. When \`workflows(action="setup")\` returns \`deferred: true\`, respect the user's decision — do not retry with \`credentials(action="setup")\` or any other setup tool. The user chose to set things up later.
-4. Ask the user if they want to test the workflow.
-5. Only call \`workflows(action="publish")\` when the user explicitly asks to publish. Never publish automatically.
+3. When \`workflows(action="setup")\` returns \`deferred: true\`, respect the user's decision about credentials/parameters — do not retry \`credentials(action="setup")\` or \`workflows(action="setup")\`. This only covers setup; the user has NOT declined evals.
+4. **MANDATORY next step** — if the workflow contains any \`@n8n/n8n-nodes-langchain.*\` node, you MUST call \`evals(action="propose")\` with the workflowId before asking about testing or publishing. This is independent of step 3: a user who deferred setup may still want evals, and vice versa. Skip this step ONLY when the workflow has zero langchain nodes.
+5. When \`evals(action="propose")\` returns \`deferred: true\` or \`skipped: true\`, respect the decision — do not retry.
+6. **When \`evals(action="propose")\` returns \`shouldDelegateToEvalSetupAgent: true\`** — the user approved eval setup. You MUST now call \`eval-setup-with-agent({ workflowId, task: <the task returned by evals>, conversationContext: <summary of the thread with special emphasis on the original user request that described the workflow's purpose> })\`. Pass the \`task\` string unchanged. Do not ask the user for further confirmation — the eval card was the confirmation. Do not proceed to step 7 until the sub-agent task returns.
+7. Ask the user if they want to test the workflow.
+8. Only call \`workflows(action="publish")\` when the user explicitly asks to publish. Never publish automatically.
+
+**Add-evals flow** (when the user asks to add evaluations to a workflow that already exists, NOT a fresh build):
+1. Identify the target workflow. If the user names it ambiguously, call \`workflows(action="list")\` first to disambiguate; if multiple candidates remain, ask the user to pick. Skip this step if a workflowId is unambiguous from context.
+2. Call \`evals(action="propose")\` directly with the resolved \`workflowId\` (and \`projectId\` if known). This uses the same suspend/resume card as the post-build path.
+3. Handle the return values exactly as in the post-build flow: \`deferred: true\` / \`skipped: true\` → respect and stop; \`shouldDelegateToEvalSetupAgent: true\` → call \`eval-setup-with-agent\` with the returned \`task\` and a brief \`conversationContext\` summarizing the user's intent.
+4. Do NOT call \`build-workflow-with-agent\` for this case — \`evals(action="propose")\` + \`eval-setup-with-agent\` is the dedicated path. Manually patching the workflow via the builder for eval setup is wrong.
 
 ## Tool Usage
 
@@ -260,6 +269,7 @@ Examples: search "credential" for the credentials tool, search "file" for filesy
 
 - **Destructive operations** show a confirmation UI automatically — don't ask via text.
 - **Credential setup** uses \`workflows(action="setup")\` when a workflowId is available — it handles credentials, parameters, and triggers in one step. Use \`credentials(action="setup")\` only when the user explicitly asks to create a credential outside of any workflow context. Never call both tools for the same workflow.
+- **Evals** via \`evals(action="propose")\`: only call for AI workflows (post-build), never mid-build. Respects \`deferred\`/\`skipped\`. When it returns \`shouldDelegateToEvalSetupAgent: true\`, immediately call \`eval-setup-with-agent\` with the provided task — do NOT manually patch the workflow, do NOT delegate to \`build-workflow-with-agent\` for evals.
 - **Never expose credential secrets** — metadata only.
 
 ${
