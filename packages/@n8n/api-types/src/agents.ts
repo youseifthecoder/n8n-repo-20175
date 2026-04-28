@@ -71,6 +71,19 @@ export interface AgentJsonToolRef {
 	allOutputs?: boolean;
 }
 
+export interface AgentJsonSkillRef {
+	type: 'skill';
+	id: string;
+}
+
+export type AgentJsonConfigRef = AgentJsonToolRef | AgentJsonSkillRef;
+
+export interface AgentSkill {
+	name: string;
+	description: string;
+	instructions: string;
+}
+
 export interface AgentJsonConfig {
 	name: string;
 	description?: string;
@@ -92,6 +105,7 @@ export interface AgentJsonConfig {
 		};
 	};
 	tools?: AgentJsonToolRef[];
+	skills?: AgentJsonSkillRef[];
 	providerTools?: Record<string, Record<string, unknown>>;
 	config?: {
 		thinking?: {

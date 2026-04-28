@@ -223,6 +223,12 @@ export { VersionQueryDto } from './instance-version-history/version-query.dto';
 export { CreateAgentDto } from './agents/create-agent.dto';
 export { UpdateAgentDto } from './agents/update-agent.dto';
 export { UpdateAgentConfigDto } from './agents/update-agent-config.dto';
+export {
+	AGENT_SKILL_DESCRIPTION_USE_WHEN_REGEX,
+	CreateAgentSkillDto,
+	agentSkillSchema,
+} from './agents/create-agent-skill.dto';
+export { UpdateAgentSkillDto } from './agents/update-agent-skill.dto';
 export { AgentIntegrationDto } from './agents/agent-integration.dto';
 export { AgentChatMessageDto } from './agents/agent-chat-message.dto';
 export { AgentBuildResumeDto } from './agents/agent-build-resume.dto';

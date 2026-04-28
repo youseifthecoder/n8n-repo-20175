@@ -1,6 +1,7 @@
 import type {
 	AgentBuilderMessagesResponse,
 	AgentPersistedMessageDto,
+	AgentSkill,
 	ChatIntegrationDescriptor,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
@@ -220,6 +221,36 @@ export const updateAgentConfig = async (
 		'PUT',
 		`/projects/${projectId}/agents/v2/${agentId}/config`,
 		{ config },
+	);
+};
+
+export const createAgentSkill = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	skillId: string,
+	skill: AgentSkill,
+): Promise<AgentSkill> => {
+	return await makeRestApiRequest<AgentSkill>(
+		context,
+		'POST',
+		`/projects/${projectId}/agents/v2/${agentId}/skills`,
+		{ id: skillId, ...skill },
+	);
+};
+
+export const updateAgentSkill = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	skillId: string,
+	updates: Partial<AgentSkill>,
+): Promise<AgentSkill> => {
+	return await makeRestApiRequest<AgentSkill>(
+		context,
+		'PATCH',
+		`/projects/${projectId}/agents/v2/${agentId}/skills/${skillId}`,
+		updates,
 	);
 };
 
