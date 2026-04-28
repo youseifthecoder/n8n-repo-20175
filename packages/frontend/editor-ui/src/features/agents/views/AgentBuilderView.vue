@@ -16,6 +16,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { AGENT_SCHEDULE_TRIGGER_TYPE } from '@n8n/api-types';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useTelemetry } from '@/app/composables/useTelemetry';
@@ -526,7 +527,7 @@ async function initialize() {
 		// Non-fatal — on failure, leave connectedTriggers empty; the sidebar emit
 		// will correct it once the user expands the Triggers section.
 		const integrations = await ensureIntegrationsCatalog(projectId.value).catch(() => []);
-		const triggerTypes = integrations.map((i) => i.type);
+		const triggerTypes = [...integrations.map((i) => i.type), AGENT_SCHEDULE_TRIGGER_TYPE];
 		const connected = await builderTelemetry.fetchInitialTriggersBaseline(triggerTypes);
 		if (connected) connectedTriggers.value = connected;
 	})();
@@ -646,6 +647,7 @@ function onOpenAddTriggerModal() {
 		data: {
 			projectId: projectId.value,
 			agentId: agentId.value,
+			isPublished: Boolean(agent.value?.publishedVersion),
 			connectedTriggers: connectedTriggers.value,
 			onConnectedTriggersChange: (triggers: string[]) => onConnectedTriggersUpdate(triggers),
 			onTriggerAdded: (payload: { triggerType: string; triggers: string[] }) =>
@@ -888,6 +890,7 @@ function onSwitchAgent(nextAgentId: string) {
 									:tools="localConfig?.tools ?? []"
 									:project-id="projectId"
 									:agent-id="agentId"
+									:is-published="Boolean(agent?.publishedVersion)"
 									:connected-triggers="connectedTriggers"
 									@update:tools="onQuickActionAddTool"
 									@update:connected-triggers="onConnectedTriggersUpdate"
@@ -1038,6 +1041,7 @@ function onSwitchAgent(nextAgentId: string) {
 							:project-id="projectId"
 							:agent-id="agentId"
 							:agent-name="agentName"
+							:is-published="Boolean(agent?.publishedVersion)"
 							:focus-type="selectedTriggerType"
 							@update:connected-triggers="onConnectedTriggersUpdate"
 							@trigger-added="onTriggerAdded"
@@ -1072,6 +1076,7 @@ function onSwitchAgent(nextAgentId: string) {
 							:project-id="projectId"
 							:agent-id="agentId"
 							:agent-name="agentName"
+							:is-published="Boolean(agent?.publishedVersion)"
 							:only-connected="true"
 							@update:connected-triggers="onConnectedTriggersUpdate"
 							@trigger-added="onTriggerAdded"
