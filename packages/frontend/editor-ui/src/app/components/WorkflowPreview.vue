@@ -82,6 +82,13 @@ const showPreview = computed(() => {
 	);
 });
 
+let lastSentWorkflow: typeof props.workflow | undefined;
+let lastSentExecutionId: string | undefined;
+
+const sendResetWorkflow = () => {
+	iframeRef.value?.contentWindow?.postMessage?.(JSON.stringify({ command: 'resetWorkflow' }), '*');
+};
+
 const loadWorkflow = () => {
 	try {
 		if (!props.workflow) {
@@ -90,6 +97,10 @@ const loadWorkflow = () => {
 		if (!props.workflow.nodes || !Array.isArray(props.workflow.nodes)) {
 			throw new Error(i18n.baseText('workflowPreview.showError.arrayEmpty'));
 		}
+		if (props.workflow === lastSentWorkflow) {
+			return;
+		}
+		lastSentWorkflow = props.workflow;
 		iframeRef.value?.contentWindow?.postMessage?.(
 			JSON.stringify({
 				command: 'openWorkflow',
@@ -114,6 +125,10 @@ const loadExecution = () => {
 		if (!props.executionId) {
 			throw new Error(i18n.baseText('workflowPreview.showError.missingExecution'));
 		}
+		if (props.executionId === lastSentExecutionId) {
+			return;
+		}
+		lastSentExecutionId = props.executionId;
 		iframeRef.value?.contentWindow?.postMessage?.(
 			JSON.stringify({
 				command: 'openExecution',
@@ -249,14 +264,22 @@ watch(
 
 watch(
 	() => props.workflow,
-	() => {
+	(newWorkflow, oldWorkflow) => {
+		if (oldWorkflow && oldWorkflow !== newWorkflow) {
+			sendResetWorkflow();
+		}
 		if (props.mode === 'workflow' && props.workflow) {
 			loadWorkflow();
 		}
 	},
 );
 
-defineExpose({ iframeRef, reloadExecution: loadExecution });
+const reloadExecution = () => {
+	lastSentExecutionId = undefined;
+	loadExecution();
+};
+
+defineExpose({ iframeRef, reloadExecution });
 </script>
 
 <template>

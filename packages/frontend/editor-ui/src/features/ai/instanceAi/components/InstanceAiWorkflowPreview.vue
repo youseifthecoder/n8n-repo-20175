@@ -97,19 +97,16 @@ watch(
 	{ immediate: true },
 );
 
-// --- Execution completion polling ---
-// The execute_workflow tool returns immediately (fire-and-forget). When the
-// preview loads the execution it may still be running or waiting (e.g. Wait
-// node). Poll until the execution finishes so the iframe can reload with the
-// final node statuses.
-//
-// While the agent is streaming we poll indefinitely. Once streaming stops we
-// allow a short grace window (MAX_POST_STREAM_POLLS) for the execution to
-// finish before giving up.
+// The execute_workflow tool is fire-and-forget. Poll until the execution
+// finishes so the iframe can reload with the final node statuses. Indefinite
+// while the agent is streaming, then a short grace window after.
 const POLL_INTERVAL_MS = 1_500;
-const MAX_POST_STREAM_POLLS = 5; // ~7.5 s grace after streaming ends
+const MAX_POST_STREAM_POLLS = 5;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let postStreamAttempts = 0;
+// Only reload on a running → finished transition. If the first poll already
+// sees `finished=true`, the initial openExecution already has final data.
+let observedRunning = false;
 
 function stopPolling() {
 	if (pollTimer !== null) {
@@ -117,6 +114,7 @@ function stopPolling() {
 		pollTimer = null;
 	}
 	postStreamAttempts = 0;
+	observedRunning = false;
 }
 
 async function pollExecutionUntilDone(executionId: string) {
@@ -135,13 +133,15 @@ async function pollExecutionUntilDone(executionId: string) {
 
 		const isFinished = execution?.finished === true;
 		if (isFinished) {
-			// Tell the iframe to re-load the now-complete execution data
-			const preview = previewRef.value as
-				| { reloadExecution?: () => void; iframeRef?: HTMLIFrameElement | null }
-				| undefined;
-			preview?.reloadExecution?.();
+			if (observedRunning) {
+				const preview = previewRef.value as
+					| { reloadExecution?: () => void; iframeRef?: HTMLIFrameElement | null }
+					| undefined;
+				preview?.reloadExecution?.();
+			}
 			return;
 		}
+		observedRunning = true;
 	} catch {
 		// Execution might not be ready yet — retry
 	}
@@ -182,12 +182,12 @@ defineExpose({ relayPushEvent });
 			<N8nText color="text-light">{{ fetchError }}</N8nText>
 		</div>
 
-		<!-- Preview — stays mounted during re-fetch to keep iframe ready state -->
+		<!-- Always mounted so the iframe boots before any artifact exists; it hides itself
+		     internally when no workflow is set. -->
 		<WorkflowPreview
-			v-if="workflow"
 			ref="previewComponent"
 			:mode="previewMode"
-			:workflow="workflow"
+			:workflow="workflow ?? undefined"
 			:execution-id="props.executionId ?? undefined"
 			:can-open-ndv="true"
 			:can-execute="true"
