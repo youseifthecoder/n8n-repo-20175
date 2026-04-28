@@ -48,7 +48,9 @@ const BENCHMARK_WORKER_COUNT = parseInt(process.env.KAFKA_LOAD_WORKERS ?? '3', 1
 // Resource profiles matching realistic AWS instance types:
 // Main: m5.large (2 vCPU, 8GB RAM) — matches staging main
 // Workers: t3.medium (2 vCPU, 4GB RAM) — matches staging worker limits
-export const BENCHMARK_MAIN_RESOURCES = { memory: 8, cpu: 2 };
+// TEMP: bumped main to 4 CPU for Kafka-trigger ceiling experiment
+// (testing whether single-main Kafka throughput scales with CPU quota).
+export const BENCHMARK_MAIN_RESOURCES = { memory: 8, cpu: 4 };
 export const BENCHMARK_WORKER_RESOURCES = { memory: 4, cpu: 2 };
 
 export const OBSERVABILITY_SERVICES = ['victoriaLogs', 'victoriaMetrics', 'vector'] as const;
@@ -105,6 +107,31 @@ const CI_BENCHMARK_PROFILES: BenchmarkProfile[] = [
 				DB_POSTGRESDB_CONNECTION_TIMEOUT: '60000',
 				N8N_CONCURRENCY_PRODUCTION_LIMIT: '20',
 				EXECUTIONS_DATA_SAVE_ON_SUCCESS: 'none',
+			},
+		},
+	},
+	{
+		// Direct mode with the same tuning as queue-tuned so a head-to-head
+		// comparison isolates queue-dispatch overhead from engine/trigger cost.
+		name: 'direct-tuned',
+		config: {
+			...BENCHMARK_BASE_CONFIG,
+			services: [...BENCHMARK_BASE_CONFIG.services!, 'kafka'],
+			env: {
+				...BENCHMARK_BASE_CONFIG.env,
+				N8N_LOG_LEVEL: 'info',
+				DB_POSTGRESDB_POOL_SIZE: '30',
+				DB_POSTGRESDB_CONNECTION_TIMEOUT: '60000',
+				N8N_CONCURRENCY_PRODUCTION_LIMIT: '20',
+				EXECUTIONS_DATA_SAVE_ON_SUCCESS: 'none',
+				UV_THREADPOOL_SIZE: '32',
+				// Experiment: disable diagnostics to check whether telemetry
+				// event-relay handlers are firing per-execution SELECTs that
+				// contribute to long-run drift. Hypothesis: with telemetry
+				// handlers gated off, the sustained throughput should recover
+				// toward the 1100/s short-run baseline if these queries were
+				// the remaining drift source.
+				N8N_DIAGNOSTICS_ENABLED: 'false',
 			},
 		},
 	},

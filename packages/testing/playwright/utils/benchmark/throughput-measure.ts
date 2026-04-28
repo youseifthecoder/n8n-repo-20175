@@ -21,8 +21,11 @@ export interface ThroughputResult {
 	totalCompleted: number;
 	durationMs: number;
 	avgExecPerSec: number;
+	/** Rate over the final 60s window — approximates the architectural ceiling. */
+	tailExecPerSec: number;
 	peakExecPerSec: number;
 	actionsPerSec: number;
+	tailActionsPerSec: number;
 	peakActionsPerSec: number;
 	samples: ThroughputSample[];
 }
@@ -65,15 +68,18 @@ export async function waitForThroughput(
 		pollIntervalMs?: number;
 		metricQuery?: string;
 		baselineValue?: number;
+		/** Break out of the poll loop if no progress is seen for this long. */
+		stallThresholdMs?: number;
 	},
 ): Promise<ThroughputResult> {
 	const {
 		expectedCount,
 		nodeCount,
 		timeoutMs,
-		pollIntervalMs = 5000,
+		pollIntervalMs = 1000,
 		metricQuery = WORKFLOW_SUCCESS_QUERY,
 		baselineValue = 0,
+		stallThresholdMs = 60_000,
 	} = options;
 
 	const samples: ThroughputSample[] = [];
@@ -81,6 +87,7 @@ export async function waitForThroughput(
 	const deadline = startTime + timeoutMs;
 	let lastValue = baselineValue;
 	let highWaterMark = baselineValue;
+	let lastProgressTime = startTime;
 
 	while (Date.now() < deadline) {
 		const remaining = deadline - Date.now();
@@ -117,13 +124,25 @@ export async function waitForThroughput(
 			delta,
 		});
 
-		if (delta !== 0) {
+		if (delta > 0) {
 			console.log(`[THROUGHPUT] Completed: ${completed}/${expectedCount} (+${delta})`);
+			lastProgressTime = Date.now();
 		}
 
 		lastValue = current;
 
 		if (completed >= expectedCount) {
+			break;
+		}
+
+		// Stall detection: if progress has stopped, bail early instead of waiting for full timeout.
+		// Only trips after we've seen at least one non-zero delta, so we don't treat slow warm-up
+		// as a stall.
+		const timeSinceProgress = Date.now() - lastProgressTime;
+		if (completed > 0 && timeSinceProgress > stallThresholdMs) {
+			console.warn(
+				`[THROUGHPUT] Stalled — no progress for ${(timeSinceProgress / 1000).toFixed(0)}s at ${completed}/${expectedCount}. Bailing early.`,
+			);
 			break;
 		}
 	}
@@ -157,51 +176,104 @@ function calculateThroughput(
 			totalCompleted: 0,
 			durationMs: 0,
 			avgExecPerSec: 0,
+			tailExecPerSec: 0,
 			peakExecPerSec: 0,
 			actionsPerSec: 0,
+			tailActionsPerSec: 0,
 			peakActionsPerSec: 0,
 			samples: [],
 		};
 	}
 
-	// Duration measures actual processing time by excluding startup overhead.
-	// Use the last zero-progress sample as the reference start — that's the
-	// tightest bound on when processing actually began, regardless of whether
-	// completions span one poll interval or many.
+	// Duration measures actual processing time by excluding startup overhead AND
+	// any trailing dead time after the last completion was recorded. Using the
+	// last ACTIVE sample (rather than the last poll) avoids inflating the
+	// denominator when the counter stalls or the run bails out early.
 	const firstActiveIndex = samples.findIndex((s) => s.delta > 0);
-	const lastSample = samples[samples.length - 1];
-	const totalCompleted = lastSample.completed;
-	const referenceStart = firstActiveIndex > 0 ? samples[firstActiveIndex - 1].timestamp : startTime;
-	const durationMs = lastSample.timestamp - referenceStart;
-
-	// Sliding window peak: average rate over 3 consecutive intervals.
-	// Smooths burst noise from VictoriaMetrics scrape batching.
-	const PEAK_WINDOW = 3;
-	let peakExecPerSec = 0;
-
-	for (let i = 0; i < samples.length; i++) {
-		const windowEnd = Math.min(i + PEAK_WINDOW, samples.length) - 1;
-		const windowStart = i;
-		const windowDelta = samples
-			.slice(windowStart, windowEnd + 1)
-			.reduce((sum, s) => sum + Math.max(0, s.delta), 0);
-		const windowStartTime = windowStart === 0 ? startTime : samples[windowStart - 1].timestamp;
-		const windowMs = samples[windowEnd].timestamp - windowStartTime;
-		if (windowMs > 0 && windowDelta > 0) {
-			const rate = (windowDelta / windowMs) * 1000;
-			peakExecPerSec = Math.max(peakExecPerSec, rate);
+	let lastActiveIndex = samples.length - 1;
+	for (let i = samples.length - 1; i >= 0; i--) {
+		if (samples[i].delta > 0) {
+			lastActiveIndex = i;
+			break;
 		}
 	}
 
-	const avgExecPerSec = durationMs > 0 ? (totalCompleted / durationMs) * 1000 : 0;
+	const firstActiveSample = firstActiveIndex >= 0 ? samples[firstActiveIndex] : samples[0];
+	const lastActiveSample = samples[lastActiveIndex];
+
+	// Skip the warm-up window so reported throughput reflects sustained behavior,
+	// not V8 JIT / PG pool fill / Kafka consumer ramp-up. We look for the first
+	// sample whose timestamp is >= firstActive + WARMUP_MS and anchor the
+	// measurement there. If the run is too short to have a post-warmup window
+	// (<= 2x warmup), fall back to measuring from first-active (old behavior)
+	// and flag it in logs so short-run numbers remain interpretable.
+	// 60s chosen based on observed ramp-up durations: V8 JIT + PG pool fill +
+	// Kafka consumer stabilization typically reached steady state at ~60-70s
+	// on Blacksmith runners.
+	const WARMUP_MS = 60_000;
+	const activeSpanMs = lastActiveSample.timestamp - firstActiveSample.timestamp;
+	const useWarmupSkip = activeSpanMs >= 2 * WARMUP_MS;
+
+	let measurementStartIndex = firstActiveIndex >= 0 ? firstActiveIndex : 0;
+	if (useWarmupSkip) {
+		const warmupDeadline = firstActiveSample.timestamp + WARMUP_MS;
+		const postWarmupIndex = samples.findIndex(
+			(s, i) => i >= measurementStartIndex && s.timestamp >= warmupDeadline,
+		);
+		if (postWarmupIndex !== -1 && postWarmupIndex <= lastActiveIndex) {
+			measurementStartIndex = postWarmupIndex;
+		}
+	} else if (firstActiveIndex >= 0) {
+		console.log(
+			`[THROUGHPUT] Run too short (${(activeSpanMs / 1000).toFixed(1)}s) to exclude warm-up; reporting includes ramp-up period`,
+		);
+	}
+
+	const measurementStartSample = samples[measurementStartIndex];
+	const referenceStart =
+		measurementStartIndex > 0
+			? samples[measurementStartIndex - 1].timestamp
+			: firstActiveIndex > 0
+				? samples[firstActiveIndex - 1].timestamp
+				: startTime;
+
+	const totalCompleted = lastActiveSample.completed;
+	const measuredCompleted =
+		lastActiveSample.completed - measurementStartSample.completed + measurementStartSample.delta;
+	const durationMs = lastActiveSample.timestamp - referenceStart;
+
+	// Peak rate intentionally omitted: at current poll/scrape cadence, a single
+	// poll interval can catch a full 15s scrape batch worth of completions,
+	// inflating "peak" by an order of magnitude. Reporting it is more misleading
+	// than useful.
+	const avgExecPerSec = durationMs > 0 ? (measuredCompleted / durationMs) * 1000 : 0;
+
+	// Tail rate: throughput across the final 60s of the active window.
+	// Approximates the architectural ceiling — ignores both warm-up and any
+	// mid-run drift (e.g. PG bloat, GC pressure building up over long runs).
+	// Falls back to avg for short runs where the tail is the whole run.
+	const TAIL_WINDOW_MS = 60_000;
+	let tailExecPerSec = avgExecPerSec;
+	const tailStartTime = lastActiveSample.timestamp - TAIL_WINDOW_MS;
+	const tailStartIndex = samples.findIndex((s) => s.timestamp >= tailStartTime);
+	if (tailStartIndex > 0 && tailStartIndex < lastActiveIndex) {
+		const tailAnchor = samples[tailStartIndex];
+		const tailCompletions = lastActiveSample.completed - tailAnchor.completed;
+		const tailDurationMs = lastActiveSample.timestamp - tailAnchor.timestamp;
+		if (tailDurationMs > 0) {
+			tailExecPerSec = (tailCompletions / tailDurationMs) * 1000;
+		}
+	}
 
 	return {
 		totalCompleted,
 		durationMs,
 		avgExecPerSec,
-		peakExecPerSec,
+		tailExecPerSec,
+		peakExecPerSec: 0,
 		actionsPerSec: avgExecPerSec * nodeCount,
-		peakActionsPerSec: peakExecPerSec * nodeCount,
+		tailActionsPerSec: tailExecPerSec * nodeCount,
+		peakActionsPerSec: 0,
 		samples,
 	};
 }
@@ -215,11 +287,11 @@ export async function attachThroughputResults(
 ): Promise<void> {
 	await attachMetric(testInfo, 'exec-per-sec', result.avgExecPerSec, 'exec/s', dimensions);
 	await attachMetric(testInfo, 'actions-per-sec', result.actionsPerSec, 'actions/s', dimensions);
-	await attachMetric(testInfo, 'peak-exec-per-sec', result.peakExecPerSec, 'exec/s', dimensions);
+	await attachMetric(testInfo, 'tail-exec-per-sec', result.tailExecPerSec, 'exec/s', dimensions);
 	await attachMetric(
 		testInfo,
-		'peak-actions-per-sec',
-		result.peakActionsPerSec,
+		'tail-actions-per-sec',
+		result.tailActionsPerSec,
 		'actions/s',
 		dimensions,
 	);
